@@ -104,6 +104,27 @@ body {
 .cell.rock-tile { filter: grayscale(0.15); }
 .cell.furniture-tile { }
 
+/* Mowed tile: green background with row-parity stripe */
+.cell.mowed-even {
+  background-color: #7bc87b;
+  text-indent: -9999px; /* hide emoji */
+}
+.cell.mowed-odd {
+  background-color: #5da85d;
+  text-indent: -9999px;
+}
+
+/* Mow pop animation */
+.cell.mow-pop {
+  animation: mowPop 150ms ease-out forwards;
+}
+
+@keyframes mowPop {
+  0%   { transform: scale(1); }
+  50%  { transform: scale(1.4); }
+  100% { transform: scale(1); }
+}
+
 /* ===== Mower ===== */
 #mower-container {
   position: absolute;
@@ -185,6 +206,108 @@ body {
 }
 
 #toast.visible { opacity: 1; }
+
+/* ===== Progress Bar (HUD) ===== */
+#progress-container {
+  width: 80px;
+  height: 6px;
+  background: rgba(0,0,0,0.1);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+#progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #5da85d, #7bc87b);
+  border-radius: 3px;
+  transition: width 200ms ease;
+}
+
+#progress-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: #5da85d;
+  min-width: 36px;
+}
+
+/* ===== Complete Card ===== */
+#complete-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 150;
+  justify-content: center;
+  align-items: center;
+}
+
+#complete-overlay.visible { display: flex; }
+
+#complete-card {
+  background: #fff;
+  border-radius: 24px;
+  padding: 32px 40px;
+  text-align: center;
+  box-shadow: 0 12px 48px rgba(0,0,0,0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 260px;
+  animation: cardIn 400ms ease-out;
+}
+
+@keyframes cardIn {
+  0% { transform: scale(0.85); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+#complete-card .stars {
+  font-size: 40px;
+  letter-spacing: 4px;
+}
+
+#complete-card .complete-title {
+  font-size: 24px;
+  font-weight: 700;
+  color: #2a2a2a;
+}
+
+#complete-card .complete-subtitle {
+  font-size: 14px;
+  color: #666;
+}
+
+#complete-card .complete-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.btn {
+  padding: 10px 20px;
+  border-radius: 20px;
+  border: none;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 150ms;
+  font-family: inherit;
+}
+
+.btn-primary {
+  background: #5da85d;
+  color: #fff;
+}
+.btn-primary:hover { background: #4a944a; }
+
+.btn-secondary {
+  background: rgba(0,0,0,0.08);
+  color: #444;
+}
+.btn-secondary:hover { background: rgba(0,0,0,0.14); }
 
 /* ===== Ghost D-pad (touch) ===== */
 #dpad {
@@ -268,9 +391,16 @@ body {
   <div id="hud">
     <span class="label" id="level-label">Level 1 · First Mow</span>
     <span class="divider"></span>
+    <span id="progress-text">0%</span>
+    <div id="progress-container">
+      <div id="progress-bar" style="width:0%"></div>
+    </div>
+    <span class="divider"></span>
     <span>Dir: <span class="value" id="direction-indicator">→</span></span>
     <span class="divider"></span>
     <span>Input: <span class="value" id="queued-display">—</span></span>
+    <span class="divider"></span>
+    <span>Score: <span class="value" id="score-display">0</span></span>
   </div>
 
   <!-- Board -->
@@ -302,6 +432,23 @@ body {
   <div class="dpad-group">
     <button class="dpad-btn" data-dir="up" aria-label="Up">˄</button>
     <button class="dpad-btn" data-dir="down" aria-label="Down">˅</button>
+  </div>
+</div>
+
+<!-- Complete Overlay -->
+<div id="complete-overlay">
+  <div id="complete-card">
+    <div class="stars" id="complete-stars">⭐⭐⭐</div>
+    <div class="complete-title">Lawn mowed!</div>
+    <div class="complete-subtitle">
+      Score: <strong id="complete-score">0</strong> ·
+      Coins: <strong id="complete-coins">0</strong> 🪙
+    </div>
+    <div class="complete-buttons">
+      <button class="btn btn-primary" id="btn-next">Next lawn →</button>
+      <button class="btn btn-secondary" id="btn-replay">Replay</button>
+      <button class="btn btn-secondary" id="btn-levels">All lawns</button>
+    </div>
   </div>
 </div>
 
@@ -529,6 +676,17 @@ function parseLevel(levelData) {
 function createGameState(levelData) {
   const { grid, mowerX, mowerY } = parseLevel(levelData);
 
+  // Count mowable tiles (grass + overgrown + fuel)
+  let mowableCount = 0;
+  for (let y = 0; y < grid.length; y++) {
+    for (let x = 0; x < grid[0].length; x++) {
+      const t = grid[y][x];
+      if (t.type === TILE_TYPES.GRASS || t.type === TILE_TYPES.OVERGROWN || t.type === TILE_TYPES.FUEL) {
+        mowableCount++;
+      }
+    }
+  }
+
   return {
     grid: grid,
     rows: grid.length,
@@ -538,6 +696,12 @@ function createGameState(levelData) {
       y: mowerY,
       direction: levelData.mowerDir || DIR.RIGHT
     },
+    mowedCount: 0,
+    mowableCount: mowableCount,
+    totalTilesEntered: 0,
+    score: 0,
+    combo: 0,
+    completed: false,
     tickMs: levelData.tickMs || 340,
     mode: levelData.mode || 'zen',
     queuedInput: null,
@@ -575,7 +739,8 @@ function getLegalMoves(grid, x, y) {
 
 /**
  * Execute one tick of game logic.
- * Returns: { moved: bool, illegalInput: bool, newX, newY, newDir }
+ * Resolves tiles (mow grass, overgrown, flowers, fuel) as mower enters them.
+ * Returns: { moved: bool, illegalInput: bool, newX, newY, newDir, tileResolved, resolvedCell, oldEmoji }
  */
 function tick(state) {
   const result = {
@@ -583,7 +748,11 @@ function tick(state) {
     illegalInput: false,
     newX: state.mower.x,
     newY: state.mower.y,
-    newDir: state.mower.direction
+    newDir: state.mower.direction,
+    tileResolved: null,   // { x, y, wasMowed, wasNewMow, wasOvergrownPass, flowerSquashed, fuelCollected }
+    resolvedCell: null,
+    oldEmoji: null,
+    mowerDirectionAtMow: state.mower.direction
   };
 
   let directionChanged = false;
@@ -616,12 +785,81 @@ function tick(state) {
 
   if (isPassable(ahead)) {
     const vec = DIR_VECTORS[state.mower.direction];
+    const oldX = state.mower.x;
+    const oldY = state.mower.y;
     state.mower.x += vec.dx;
     state.mower.y += vec.dy;
+    state.totalTilesEntered++;
+
     result.moved = true;
     result.newX = state.mower.x;
     result.newY = state.mower.y;
     result.newDir = state.mower.direction;
+
+    // 3. Resolve the tile we just entered
+    const tile = state.grid[state.mower.y][state.mower.x];
+    const info = { x: state.mower.x, y: state.mower.y, wasMowed: false, wasNewMow: false, wasOvergrownPass: false, flowerSquashed: false, fuelCollected: false };
+
+    if (!tile.mowed && tile.type === TILE_TYPES.GRASS) {
+      // Fresh grass — mow it
+      result.oldEmoji = tile.emoji;
+      tile.mowed = true;
+      tile.passes = 1;
+      state.mowedCount++;
+      state.combo++;
+      state.score += 10;
+      info.wasMowed = true;
+      info.wasNewMow = true;
+    } else if (tile.mowed && (tile.type === TILE_TYPES.GRASS || tile.type === TILE_TYPES.OVERGROWN || tile.type === TILE_TYPES.FUEL)) {
+      // Re-entering already-mowed — breaks combo in Zen (no penalty)
+      state.combo = 0;
+      info.wasMowed = true;
+    } else if (tile.type === TILE_TYPES.OVERGROWN) {
+      tile.passes++;
+      if (tile.passes === 1) {
+        // First pass — cut down, not yet mowed
+        tile.emoji = '🌱';
+        state.score += 5;
+        result.oldEmoji = '🌵';
+        info.wasOvergrownPass = true;
+      } else if (tile.passes >= 2 && !tile.mowed) {
+        // Second pass — fully mowed
+        tile.mowed = true;
+        state.mowedCount++;
+        state.combo++;
+        state.score += 10;
+        result.oldEmoji = '🌱';
+        info.wasMowed = true;
+        info.wasNewMow = true;
+      }
+    } else if (tile.type === TILE_TYPES.FLOWER && !tile.mowed) {
+      // Flower squash!
+      tile.mowed = true;
+      tile.emoji = Math.random() < 0.5 ? '☠️' : '🥀';
+      state.score -= 50;
+      state.combo = 0;
+      result.oldEmoji = tile.emoji === '☠️' ? '🌻' : '🌷';
+      info.flowerSquashed = true;
+    } else if (tile.type === TILE_TYPES.FUEL && !tile.mowed) {
+      // Fuel pickup (rush mode — track it, no timer yet in M2)
+      tile.mowed = true;
+      tile.emoji = '';
+      state.mowedCount++;
+      state.score += 10;
+      info.fuelCollected = true;
+      info.wasNewMow = true;
+    }
+
+    result.tileResolved = info;
+    result.resolvedCell = { x: state.mower.x, y: state.mower.y };
+    result.mowerDirectionAtMow = state.mower.direction;
+
+    // 4. Check completion
+    if (state.mowedCount >= state.mowableCount && !state.completed) {
+      // Lock completion immediately (spec §7.7)
+      state.completed = true;
+      result.completed = true;
+    }
   }
   // else: stop in place (idle) — no movement
 
@@ -638,6 +876,16 @@ const directionIndicator = document.getElementById('direction-indicator');
 const queuedDisplay = document.getElementById('queued-display');
 const levelLabel = document.getElementById('level-label');
 const toastEl = document.getElementById('toast');
+const progressText = document.getElementById('progress-text');
+const progressBar = document.getElementById('progress-bar');
+const scoreDisplay = document.getElementById('score-display');
+const completeOverlay = document.getElementById('complete-overlay');
+const completeStars = document.getElementById('complete-stars');
+const completeScore = document.getElementById('complete-score');
+const completeCoins = document.getElementById('complete-coins');
+const btnNext = document.getElementById('btn-next');
+const btnReplay = document.getElementById('btn-replay');
+const btnLevels = document.getElementById('btn-levels');
 
 // ============ RENDERER ============
 let cellElements = []; // 2D array of DOM elements
@@ -680,6 +928,13 @@ function buildGridDOM(state) {
       // Add type-specific class
       cell.classList.add(state.grid[y][x].type + '-tile');
 
+      // Apply mowed rendering for already-mowed tiles
+      const tile = state.grid[y][x];
+      if (tile.mowed && (tile.type === TILE_TYPES.GRASS || tile.type === TILE_TYPES.OVERGROWN || tile.type === TILE_TYPES.FUEL)) {
+        cell.textContent = '';
+        cell.classList.add((y % 2 === 0) ? 'mowed-even' : 'mowed-odd');
+      }
+
       boardEl.appendChild(cell);
       row.push(cell);
     }
@@ -716,6 +971,42 @@ function renderHUD(state) {
     queuedDisplay.textContent = '—';
   }
   levelLabel.textContent = `Level ${state.levelData.id} · ${state.levelData.name}`;
+
+  // Progress
+  const pct = state.mowableCount > 0 ? Math.round((state.mowedCount / state.mowableCount) * 100) : 0;
+  progressText.textContent = pct + '%';
+  progressBar.style.width = pct + '%';
+
+  // Score
+  scoreDisplay.textContent = state.score;
+}
+
+/** Diff-based update: re-render a single cell's emoji and mowed state */
+function updateCellDOM(x, y, tile) {
+  if (!cellElements[y] || !cellElements[y][x]) return;
+  const cell = cellElements[y][x];
+
+  // Update emoji
+  if (tile.mowed && (tile.type === TILE_TYPES.GRASS || tile.type === TILE_TYPES.OVERGROWN || tile.type === TILE_TYPES.FUEL)) {
+    // Mowed strip rendering
+    cell.textContent = '';
+    cell.classList.remove('mowed-even', 'mowed-odd');
+    const stripeClass = (y % 2 === 0) ? 'mowed-even' : 'mowed-odd';
+    cell.classList.add(stripeClass);
+  } else {
+    cell.textContent = tile.emoji || '';
+    cell.classList.remove('mowed-even', 'mowed-odd');
+  }
+}
+
+/** Animate mow pop on a cell */
+function playMowPop(x, y) {
+  if (!cellElements[y] || !cellElements[y][x]) return;
+  const cell = cellElements[y][x];
+  cell.classList.remove('mow-pop');
+  void cell.offsetWidth; // force reflow
+  cell.classList.add('mow-pop');
+  setTimeout(() => cell.classList.remove('mow-pop'), 150);
 }
 
 function flashIllegalInput() {
@@ -946,8 +1237,63 @@ function gameTick() {
     flashIllegalInput();
   }
 
+  // Diff-based DOM update for resolved tile
+  if (result.tileResolved && result.resolvedCell) {
+    const { x, y } = result.resolvedCell;
+    const tile = state.grid[y][x];
+    updateCellDOM(x, y, tile);
+    if (result.tileResolved.wasNewMow) {
+      playMowPop(x, y);
+    }
+  }
+
   renderMower(state);
   renderHUD(state);
+
+  // Completion
+  if (result.completed) {
+    triggerComplete();
+  }
+}
+
+// ============ LEVEL COMPLETION ============
+function triggerComplete() {
+  clearTickInterval();
+  state.isRunning = false;
+
+  // Info for the card
+  const mowableCount = state.mowableCount;
+  const totalTilesEntered = state.totalTilesEntered;
+  const efficiency = totalTilesEntered > 0 ? mowableCount / totalTilesEntered : 0;
+  const flowersSquashed = countSquashedFlowers(state);
+  const score = state.score;
+
+  // Stars
+  let stars = 1; // always at least 1 for completion
+  if (efficiency >= 0.75 && flowersSquashed <= 1) stars = 2;
+  if (efficiency >= 0.9 && flowersSquashed === 0) stars = 3;
+
+  const coins = Math.floor(score / 100) + 10 * stars;
+
+  // Populate card
+  completeStars.textContent = ['', '⭐', '⭐⭐', '⭐⭐⭐'][stars];
+  completeScore.textContent = score;
+  completeCoins.textContent = coins;
+  completeOverlay.classList.add('visible');
+
+  // Haptic
+  if (navigator.vibrate) { navigator.vibrate([10, 50, 10, 50, 30]); }
+}
+
+function countSquashedFlowers(state) {
+  let count = 0;
+  for (let y = 0; y < state.rows; y++) {
+    for (let x = 0; x < state.cols; x++) {
+      const t = state.grid[y][x];
+      if (t.type === TILE_TYPES.FLOWER && t.mowed) count++;
+    }
+  }
+  return count;
 }
 
 // ============ GAME INIT ============
@@ -956,6 +1302,14 @@ let state = null;
 function initGame(levelIndex = 0) {
   const levelData = LEVELS[levelIndex] || LEVELS[0];
   state = createGameState(levelData);
+
+  // Mow the starting tile (the mower is already on it)
+  const startTile = state.grid[state.mower.y][state.mower.x];
+  if (startTile.type === TILE_TYPES.GRASS && !startTile.mowed) {
+    startTile.mowed = true;
+    startTile.passes = 1;
+    state.mowedCount++;
+  }
 
   // Build the DOM grid
   buildGridDOM(state);
@@ -999,6 +1353,29 @@ boardContainer.addEventListener('contextmenu', (e) => e.preventDefault());
 // Touch: ghost D-pad
 setupDpad();
 
+// Complete card buttons
+btnNext.addEventListener('click', () => {
+  completeOverlay.classList.remove('visible');
+  const idx = (state ? state.levelData.id - 1 : 0) + 1;
+  if (idx < LEVELS.length) {
+    initGame(idx);
+  } else {
+    showToast('You completed all levels! 🎉', 2500);
+    initGame(0);
+  }
+});
+
+btnReplay.addEventListener('click', () => {
+  completeOverlay.classList.remove('visible');
+  restartGame();
+});
+
+btnLevels.addEventListener('click', () => {
+  completeOverlay.classList.remove('visible');
+  initGame(0);
+  showToast('Level select coming soon', 1500);
+});
+
 window.addEventListener('resize', () => {
   if (!state) return;
   const newCellSize = computeCellSize(state.rows, state.cols);
@@ -1023,7 +1400,7 @@ initGame(0);
 // Debug: expose state on window for console inspection
 window.__mowzen = { state, restartGame, initGame, LEVELS };
 
-console.log('🚜 Mow Zen M1 — Moving mower on a grid');
+console.log('🚜 Mow Zen M2 — Mowing + completion');
 console.log('  Controls: Arrow keys / WASD | [ ] cycle levels | R restart | Esc/P pause');
 console.log('  Arrow keys / WASD to steer');
 console.log('  Esc / P to pause');
