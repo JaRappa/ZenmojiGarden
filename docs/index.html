@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mow Zen 🚜</title>
+<style>
+/* ===== Reset & Base ===== */
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --cell-size: 64px;
+  --tick-ms: 340ms;
+}
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: linear-gradient(180deg, #FFE8C8 0%, #BFE3FF 100%);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ===== App Layout ===== */
+#app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* ===== HUD ===== */
+#hud {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 20px;
+  background: rgba(255,255,255,0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 24px;
+  font-size: 15px;
+  font-weight: 500;
+  color: #3d3d3d;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.06);
+}
+
+#hud .divider {
+  width: 1px; height: 16px;
+  background: rgba(0,0,0,0.15);
+  border-radius: 1px;
+}
+
+#hud .label { font-weight: 600; color: #555; }
+#hud .value { font-weight: 700; color: #2a2a2a; }
+
+#direction-indicator {
+  display: inline-block;
+  font-size: 20px;
+  transition: transform 100ms ease;
+}
+
+/* ===== Board ===== */
+#board-container {
+  background: rgba(255,255,255,0.25);
+  border-radius: 16px;
+  padding: 10px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.08), 0 2px 8px rgba(0,0,0,0.04);
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+#board {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(0,0,0,0.04);
+}
+
+/* ===== Cells ===== */
+.cell {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: calc(var(--cell-size) * 0.6);
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.cell.grass-tile { }
+.cell.rock-tile { filter: grayscale(0.15); }
+.cell.furniture-tile { }
+
+/* ===== Mower ===== */
+#mower-container {
+  position: absolute;
+  top: 0; left: 0;
+  width: var(--cell-size);
+  height: var(--cell-size);
+  transition: transform var(--tick-ms) linear;
+  z-index: 10;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#mower-container.illegal-input {
+  animation: illegalFlash 340ms ease-out;
+}
+
+@keyframes illegalFlash {
+  0%   { filter: drop-shadow(0 0 2px red) drop-shadow(0 0 6px red); }
+  50%  { filter: drop-shadow(0 0 4px red) drop-shadow(0 0 12px red); }
+  100% { filter: drop-shadow(0 0 0px red) drop-shadow(0 0 0px red); }
+}
+
+#mower-sprite {
+  width: 100%; height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: calc(var(--cell-size) * 0.7);
+  line-height: 1;
+}
+
+/* ===== Pause Overlay ===== */
+#pause-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.35);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  z-index: 100;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  gap: 20px;
+}
+
+#pause-overlay.visible { display: flex; }
+
+#pause-overlay .pause-text {
+  font-size: 32px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+
+#pause-overlay .pause-hint {
+  font-size: 15px;
+  color: rgba(255,255,255,0.8);
+}
+
+/* ===== Toast ===== */
+#toast {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 24px;
+  background: rgba(0,0,0,0.75);
+  color: #fff;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  z-index: 200;
+  opacity: 0;
+  transition: opacity 200ms ease;
+  pointer-events: none;
+}
+
+#toast.visible { opacity: 1; }
+
+/* ===== Ghost D-pad (touch) ===== */
+#dpad {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  pointer-events: none;
+  padding: 12px;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: space-between;
+}
+
+.dpad-btn {
+  pointer-events: auto;
+  background: rgba(255,255,255,0.15);
+  color: rgba(0,0,0,0.4);
+  border: none;
+  border-radius: 14px;
+  font-size: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.dpad-btn:active,
+.dpad-btn.touched {
+  background: rgba(255,255,255,0.4);
+  color: rgba(0,0,0,0.7);
+}
+
+.dpad-group {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+/* Hide D-pad on non-touch desktops */
+@media (hover: hover) and (pointer: fine) {
+  #dpad { display: none; }
+}
+
+/* Landscape tablet: D-pad docks right */
+@media (min-width: 768px) and (orientation: landscape) {
+  #dpad {
+    top: 50%;
+    left: auto;
+    right: 0;
+    bottom: auto;
+    transform: translateY(-50%);
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+  }
+  .dpad-group {
+    flex-direction: column;
+  }
+}
+
+/* ===== Reduced Motion ===== */
+@media (prefers-reduced-motion: reduce) {
+  #mower-container { transition: none !important; }
+  #mower-container.illegal-input { animation: none !important; }
+  #mower-container.illegal-input { filter: drop-shadow(0 0 4px red); }
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- HUD -->
+  <div id="hud">
+    <span class="label" id="level-label">Level 1 · First Mow</span>
+    <span class="divider"></span>
+    <span>Dir: <span class="value" id="direction-indicator">→</span></span>
+    <span class="divider"></span>
+    <span>Input: <span class="value" id="queued-display">—</span></span>
+  </div>
+
+  <!-- Board -->
+  <div id="board-container">
+    <div id="board">
+      <!-- cells injected by JS -->
+      <div id="mower-container">
+        <div id="mower-sprite">🚜</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Pause Overlay -->
+<div id="pause-overlay">
+  <div class="pause-text">⏸ Paused</div>
+  <div class="pause-hint">Press Esc or P to resume</div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- Ghost D-pad (touch only) -->
+<div id="dpad">
+  <div class="dpad-group">
+    <button class="dpad-btn" data-dir="left" aria-label="Left">‹</button>
+    <button class="dpad-btn" data-dir="right" aria-label="Right">›</button>
+  </div>
+  <div class="dpad-group">
+    <button class="dpad-btn" data-dir="up" aria-label="Up">˄</button>
+    <button class="dpad-btn" data-dir="down" aria-label="Down">˅</button>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// Mow Zen 🚜 — Milestone 1: Moving Mower on a Grid
+// ============================================================
+
+// ============ DIRECTIONS ============
+const DIR = {
+  UP:    'up',
+  DOWN:  'down',
+  LEFT:  'left',
+  RIGHT: 'right'
+};
+
+const DIR_VECTORS = {
+  [DIR.UP]:    { dx:  0, dy: -1 },
+  [DIR.DOWN]:  { dx:  0, dy:  1 },
+  [DIR.LEFT]:  { dx: -1, dy:  0 },
+  [DIR.RIGHT]: { dx:  1, dy:  0 }
+};
+
+const DIR_SYMBOLS = {
+  [DIR.UP]:    '↑',
+  [DIR.DOWN]:  '↓',
+  [DIR.LEFT]:  '←',
+  [DIR.RIGHT]: '→'
+};
+
+const DIR_ROTATION = {
+  [DIR.UP]:     90,
+  [DIR.DOWN]:  -90,
+  [DIR.LEFT]:    0,
+  [DIR.RIGHT]:   0
+};
+
+const DIR_FLIP = {
+  [DIR.UP]:     1,
+  [DIR.DOWN]:   1,
+  [DIR.LEFT]:   1,
+  [DIR.RIGHT]: -1
+};
+
+const OPPOSITES = {
+  [DIR.UP]:    DIR.DOWN,
+  [DIR.DOWN]:  DIR.UP,
+  [DIR.LEFT]:  DIR.RIGHT,
+  [DIR.RIGHT]: DIR.LEFT
+};
+
+const KEY_MAP = {
+  'ArrowUp':    DIR.UP,
+  'ArrowDown':  DIR.DOWN,
+  'ArrowLeft':  DIR.LEFT,
+  'ArrowRight': DIR.RIGHT,
+  'w': DIR.UP,    'W': DIR.UP,
+  's': DIR.DOWN,  'S': DIR.DOWN,
+  'a': DIR.LEFT,  'A': DIR.LEFT,
+  'd': DIR.RIGHT, 'D': DIR.RIGHT
+};
+
+// ============ LEVEL DATA ============
+const LEVELS = [
+  {
+    id: 1,
+    name: 'First Mow',
+    grid: [
+      '........',
+      '........',
+      '........',
+      '...M....',
+      '........',
+      '........',
+      '........',
+      '........'
+    ],
+    mowerDir: 'right',
+    tickMs: 340,
+    mode: 'zen'
+  },
+  {
+    id: 2,
+    name: 'Rock Garden',
+    grid: [
+      '########',
+      '#......#',
+      '#..#...#',
+      '#...M..#',
+      '#......#',
+      '#..##..#',
+      '#......#',
+      '########'
+    ],
+    mowerDir: 'right',
+    tickMs: 340,
+    mode: 'zen'
+  },
+  {
+    id: 3,
+    name: 'The Corridor',
+    grid: [
+      '........',
+      '.##.###.',
+      '.#...#..',
+      '.#.#M.#.',
+      '.#....#.',
+      '.##.####',
+      '........',
+      '........'
+    ],
+    mowerDir: 'down',
+    tickMs: 320,
+    mode: 'zen'
+  },
+  {
+    id: 4,
+    name: 'Pillars',
+    grid: [
+      '..........',
+      '..#..#..#.',
+      '..........',
+      '..#..#..#.',
+      '....M.....',
+      '..#..#..#.',
+      '..........',
+      '..#..#..#.'
+    ],
+    mowerDir: 'right',
+    tickMs: 320,
+    mode: 'zen'
+  },
+  {
+    id: 5,
+    name: 'Zigzag',
+    grid: [
+      '##########',
+      '#........#',
+      '#.####.#.#',
+      '#.#..#.#.#',
+      '#.#.M..#.#',
+      '#.#....#.#',
+      '#.######.#',
+      '#........#',
+      '##########'
+    ],
+    mowerDir: 'right',
+    tickMs: 300,
+    mode: 'zen'
+  }
+];
+
+// ============ TILE TYPES ============
+const TILE_TYPES = {
+  GRASS:     'grass',
+  ROCK:      'rock',
+  FLOWER:    'flower',
+  OVERGROWN: 'overgrown',
+  FURNITURE: 'furniture',
+  FUEL:      'fuel'
+};
+
+const IMPASSABLE = new Set([TILE_TYPES.ROCK, TILE_TYPES.FURNITURE]);
+
+const GRASS_EMOJIS = ['🌱', '🌿', '🍀'];
+
+// Simple seeded random for deterministic grass emoji assignment
+function seededRandom(seed) {
+  let s = seed | 0;
+  return function() {
+    s = (s * 1664525 + 1013904223) | 0;
+    return (s >>> 0) / 0xFFFFFFFF;
+  };
+}
+
+// ============ LEVEL PARSER ============
+function parseLevel(levelData) {
+  const grid = [];
+  let mowerX = 0, mowerY = 0;
+  const rows = levelData.grid.length;
+  const cols = levelData.grid[0].length;
+  const rng = seededRandom(levelData.id * 137 + rows * 997 + cols);
+
+  for (let y = 0; y < rows; y++) {
+    const row = [];
+    for (let x = 0; x < cols; x++) {
+      const ch = levelData.grid[y][x];
+      let tile;
+      switch (ch) {
+        case '.':
+          tile = { type: TILE_TYPES.GRASS, mowed: false, passes: 0, emoji: GRASS_EMOJIS[Math.floor(rng() * 3)] };
+          break;
+        case '#':
+          tile = { type: TILE_TYPES.ROCK, mowed: false, passes: 0, emoji: '🪨' };
+          break;
+        case 'F':
+          tile = { type: TILE_TYPES.FLOWER, mowed: false, passes: 0, emoji: Math.random() < 0.5 ? '🌻' : '🌷' };
+          break;
+        case 'O':
+          tile = { type: TILE_TYPES.OVERGROWN, mowed: false, passes: 0, emoji: '🌵' };
+          break;
+        case 'U':
+          tile = { type: TILE_TYPES.FURNITURE, mowed: false, passes: 0, emoji: '🪑' };
+          break;
+        case 'G':
+          tile = { type: TILE_TYPES.FUEL, mowed: false, passes: 0, emoji: '⛽' };
+          break;
+        case 'M':
+          tile = { type: TILE_TYPES.GRASS, mowed: false, passes: 0, emoji: GRASS_EMOJIS[Math.floor(rng() * 3)] };
+          mowerX = x;
+          mowerY = y;
+          break;
+        default:
+          tile = { type: TILE_TYPES.GRASS, mowed: false, passes: 0, emoji: '🌱' };
+      }
+      row.push(tile);
+    }
+    grid.push(row);
+  }
+
+  return { grid, mowerX, mowerY };
+}
+
+// ============ GAME STATE ============
+function createGameState(levelData) {
+  const { grid, mowerX, mowerY } = parseLevel(levelData);
+
+  return {
+    grid: grid,
+    rows: grid.length,
+    cols: grid[0].length,
+    mower: {
+      x: mowerX,
+      y: mowerY,
+      direction: levelData.mowerDir || DIR.RIGHT
+    },
+    tickMs: levelData.tickMs || 340,
+    mode: levelData.mode || 'zen',
+    queuedInput: null,
+    isRunning: false,
+    isPaused: false,
+    inputWasIllegal: false,
+    levelData: levelData
+  };
+}
+
+// ============ ENGINE ============
+function isPassable(tile) {
+  return tile && !IMPASSABLE.has(tile.type);
+}
+
+function getTileInDirection(grid, x, y, dir) {
+  const vec = DIR_VECTORS[dir];
+  const nx = x + vec.dx;
+  const ny = y + vec.dy;
+  if (ny < 0 || ny >= grid.length || nx < 0 || nx >= grid[0].length) return null;
+  return grid[ny][nx];
+}
+
+function getLegalMoves(grid, x, y) {
+  const moves = [];
+  for (const dir of Object.values(DIR)) {
+    // Skip 180° reversal — though for "stuck" detection we want all possible exits
+    const tile = getTileInDirection(grid, x, y, dir);
+    if (isPassable(tile)) {
+      moves.push(dir);
+    }
+  }
+  return moves;
+}
+
+/**
+ * Execute one tick of game logic.
+ * Returns: { moved: bool, illegalInput: bool, newX, newY, newDir }
+ */
+function tick(state) {
+  const result = {
+    moved: false,
+    illegalInput: false,
+    newX: state.mower.x,
+    newY: state.mower.y,
+    newDir: state.mower.direction
+  };
+
+  let directionChanged = false;
+
+  // 1. Apply queued input (if legal)
+  if (state.queuedInput !== null) {
+    const desiredDir = state.queuedInput;
+
+    // Check (a): 180° reversal?
+    const isOpposite = (desiredDir === OPPOSITES[state.mower.direction]);
+
+    // Check (b): turns into impassable tile or wall?
+    const tileAhead = getTileInDirection(state.grid, state.mower.x, state.mower.y, desiredDir);
+
+    if (isOpposite || !isPassable(tileAhead)) {
+      // Illegal — discard
+      result.illegalInput = true;
+    } else {
+      // Legal — apply direction change
+      state.mower.direction = desiredDir;
+      directionChanged = true;
+    }
+  }
+
+  // Clear queued input after processing
+  state.queuedInput = null;
+
+  // 2. Try to move 1 tile in (possibly new) direction
+  const ahead = getTileInDirection(state.grid, state.mower.x, state.mower.y, state.mower.direction);
+
+  if (isPassable(ahead)) {
+    const vec = DIR_VECTORS[state.mower.direction];
+    state.mower.x += vec.dx;
+    state.mower.y += vec.dy;
+    result.moved = true;
+    result.newX = state.mower.x;
+    result.newY = state.mower.y;
+    result.newDir = state.mower.direction;
+  }
+  // else: stop in place (idle) — no movement
+
+  return result;
+}
+
+// ============ DOM REFERENCES ============
+const boardEl = document.getElementById('board');
+const boardContainer = document.getElementById('board-container');
+const mowerContainer = document.getElementById('mower-container');
+const mowerSprite = document.getElementById('mower-sprite');
+const pauseOverlay = document.getElementById('pause-overlay');
+const directionIndicator = document.getElementById('direction-indicator');
+const queuedDisplay = document.getElementById('queued-display');
+const levelLabel = document.getElementById('level-label');
+const toastEl = document.getElementById('toast');
+
+// ============ RENDERER ============
+let cellElements = []; // 2D array of DOM elements
+let currentCellSize = 64;
+
+function computeCellSize(rows, cols) {
+  const gridMax = Math.max(cols, rows);
+  return Math.min(64, Math.floor(Math.min(window.innerWidth, window.innerHeight * 0.8) / gridMax));
+}
+
+function buildGridDOM(state) {
+  // Clear existing cells
+  boardEl.querySelectorAll('.cell').forEach(el => el.remove());
+  cellElements = [];
+
+  const { rows, cols } = state;
+  const cellSize = computeCellSize(rows, cols);
+  currentCellSize = cellSize;
+
+  // Set CSS variables
+  document.documentElement.style.setProperty('--cell-size', cellSize + 'px');
+  document.documentElement.style.setProperty('--tick-ms', state.tickMs + 'ms');
+
+  // Size the board
+  boardEl.style.width  = (cols * cellSize) + 'px';
+  boardEl.style.height = (rows * cellSize) + 'px';
+
+  // Create cells
+  for (let y = 0; y < rows; y++) {
+    const row = [];
+    for (let x = 0; x < cols; x++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.style.width  = cellSize + 'px';
+      cell.style.height = cellSize + 'px';
+      cell.style.left   = (x * cellSize) + 'px';
+      cell.style.top    = (y * cellSize) + 'px';
+      cell.textContent  = state.grid[y][x].emoji;
+
+      // Add type-specific class
+      cell.classList.add(state.grid[y][x].type + '-tile');
+
+      boardEl.appendChild(cell);
+      row.push(cell);
+    }
+    cellElements.push(row);
+  }
+
+  // Size the mower container
+  mowerContainer.style.width  = cellSize + 'px';
+  mowerContainer.style.height = cellSize + 'px';
+}
+
+function renderMower(state) {
+  const { x, y, direction } = state.mower;
+
+  // Position
+  const tx = x * currentCellSize;
+  const ty = y * currentCellSize;
+  mowerContainer.style.transform = `translate(${tx}px, ${ty}px)`;
+  mowerContainer.style.transitionDuration = state.tickMs + 'ms';
+
+  // Rotation
+  const rotation = DIR_ROTATION[direction];
+  const scaleX   = DIR_FLIP[direction];
+  mowerSprite.style.transform = `rotate(${rotation}deg) scaleX(${scaleX})`;
+
+  // Update direction indicator in HUD
+  directionIndicator.textContent = DIR_SYMBOLS[direction];
+}
+
+function renderHUD(state) {
+  if (state.queuedInput !== null) {
+    queuedDisplay.textContent = DIR_SYMBOLS[state.queuedInput];
+  } else {
+    queuedDisplay.textContent = '—';
+  }
+  levelLabel.textContent = `Level ${state.levelData.id} · ${state.levelData.name}`;
+}
+
+function flashIllegalInput() {
+  mowerContainer.classList.add('illegal-input');
+  setTimeout(() => {
+    mowerContainer.classList.remove('illegal-input');
+  }, state.tickMs);
+}
+
+function showToast(message, durationMs = 1500) {
+  toastEl.textContent = message;
+  toastEl.classList.add('visible');
+  clearTimeout(toastEl._timeout);
+  toastEl._timeout = setTimeout(() => {
+    toastEl.classList.remove('visible');
+  }, durationMs);
+}
+
+// ============ INPUT HANDLING ============
+function handleDirectionInput(dir) {
+  if (!state || !state.isRunning || state.isPaused) return;
+  // Queue holds exactly 1 input; newest replaces queued
+  state.queuedInput = dir;
+  renderHUD(state);
+}
+
+function onKeyDown(e) {
+  // Pause toggle
+  if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
+    e.preventDefault();
+    togglePause();
+    return;
+  }
+
+  // Level cycling (dev keys for M1 demo)
+  if (e.key === '[' || e.key === '{') {
+    e.preventDefault();
+    const idx = (state ? state.levelData.id - 1 : 1) - 1;
+    const newIdx = ((idx % LEVELS.length) + LEVELS.length) % LEVELS.length;
+    clearTickInterval();
+    initGame(newIdx);
+    showToast(`Level ${LEVELS[newIdx].id} · ${LEVELS[newIdx].name}`, 1200);
+    return;
+  }
+  if (e.key === ']' || e.key === '}') {
+    e.preventDefault();
+    const idx = (state ? state.levelData.id - 1 : 0) + 1;
+    const newIdx = idx % LEVELS.length;
+    clearTickInterval();
+    initGame(newIdx);
+    showToast(`Level ${LEVELS[newIdx].id} · ${LEVELS[newIdx].name}`, 1200);
+    return;
+  }
+  if (e.key === 'r' || e.key === 'R') {
+    e.preventDefault();
+    restartGame();
+    showToast('Restarted', 800);
+    return;
+  }
+
+  const dir = KEY_MAP[e.key];
+  if (dir) {
+    e.preventDefault();
+    handleDirectionInput(dir);
+  }
+}
+
+// ============ TOUCH: SWIPE-ANYWHERE ============
+let swipeState = null;
+
+const SWIPE_CONFIG = {
+  earlyFirePx: 24,
+  minDistancePx: 16,
+  cornerSecondFirePx: 24
+};
+
+function onPointerDown(e) {
+  // Only on the board area during play
+  if (!state || !state.isRunning || state.isPaused) return;
+
+  swipeState = {
+    startX: e.clientX,
+    startY: e.clientY,
+    firedOnce: false,
+    lastFiredAxis: null
+  };
+}
+
+function onPointerMove(e) {
+  if (!swipeState) return;
+
+  const dx = e.clientX - swipeState.startX;
+  const dy = e.clientY - swipeState.startY;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+
+  // Determine dominant axis
+  const absDx = Math.abs(dx);
+  const absDy = Math.abs(dy);
+
+  if (dist >= SWIPE_CONFIG.earlyFirePx) {
+    if (!swipeState.firedOnce) {
+      // First fire
+      const dir = absDx >= absDy
+        ? (dx > 0 ? DIR.RIGHT : DIR.LEFT)
+        : (dy > 0 ? DIR.DOWN : DIR.UP);
+      handleDirectionInput(dir);
+      swipeState.firedOnce = true;
+      swipeState.lastFiredAxis = absDx >= absDy ? 'x' : 'y';
+    } else {
+      // Check for second fire on the other axis
+      const secondAxis = swipeState.lastFiredAxis === 'x' ? 'y' : 'x';
+      const secondDist = secondAxis === 'x' ? absDx : absDy;
+      if (secondDist >= SWIPE_CONFIG.cornerSecondFirePx) {
+        const dir = secondAxis === 'x'
+          ? (dx > 0 ? DIR.RIGHT : DIR.LEFT)
+          : (dy > 0 ? DIR.DOWN : DIR.UP);
+        handleDirectionInput(dir);
+        // Reset the reference so further swipes can fire again
+        swipeState.startX = e.clientX;
+        swipeState.startY = e.clientY;
+        swipeState.firedOnce = true;
+        swipeState.lastFiredAxis = (secondAxis === 'x' ? 'x' : 'y');
+      }
+    }
+  }
+}
+
+function onPointerUp(e) {
+  if (!swipeState) return;
+
+  // If not fired yet but traveled >= min distance, fire on release
+  if (!swipeState.firedOnce) {
+    const dx = e.clientX - swipeState.startX;
+    const dy = e.clientY - swipeState.startY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (dist >= SWIPE_CONFIG.minDistancePx) {
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
+      const dir = absDx >= absDy
+        ? (dx > 0 ? DIR.RIGHT : DIR.LEFT)
+        : (dy > 0 ? DIR.DOWN : DIR.UP);
+      handleDirectionInput(dir);
+    }
+  }
+
+  swipeState = null;
+}
+
+// ============ TOUCH: GHOST D-PAD ============
+function setupDpad() {
+  document.querySelectorAll('.dpad-btn').forEach(btn => {
+    const dir = btn.dataset.dir;
+
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      btn.classList.add('touched');
+      handleDirectionInput(DIR[dir.toUpperCase()]);
+      // Haptic
+      if (navigator.vibrate) { navigator.vibrate(5); }
+    });
+
+    btn.addEventListener('pointerup', (e) => {
+      e.preventDefault();
+      btn.classList.remove('touched');
+    });
+
+    btn.addEventListener('pointerleave', (e) => {
+      btn.classList.remove('touched');
+    });
+  });
+}
+
+// ============ PAUSE ============
+function pause() {
+  if (!state || state.isPaused) return;
+  state.isPaused = true;
+  state.isRunning = false;
+  clearTickInterval();
+  pauseOverlay.classList.add('visible');
+}
+
+function unpause() {
+  if (!state || !state.isPaused) return;
+  state.isPaused = false;
+  state.isRunning = true;
+  pauseOverlay.classList.remove('visible');
+  startTickInterval();
+}
+
+function togglePause() {
+  if (!state) return;
+  if (state.isPaused) {
+    unpause();
+  } else {
+    pause();
+  }
+}
+
+function onVisibilityChange() {
+  if (document.hidden && state && state.isRunning && !state.isPaused) {
+    pause();
+  }
+  // Don't auto-unpause on visibility restore — player should press Esc/P
+}
+
+// ============ TICK LOOP ============
+let tickIntervalId = null;
+
+function startTickInterval() {
+  if (tickIntervalId !== null) return;
+  tickIntervalId = setInterval(gameTick, state.tickMs);
+}
+
+function clearTickInterval() {
+  if (tickIntervalId !== null) {
+    clearInterval(tickIntervalId);
+    tickIntervalId = null;
+  }
+}
+
+function gameTick() {
+  if (!state || !state.isRunning || state.isPaused) return;
+
+  const result = tick(state);
+
+  if (result.illegalInput) {
+    flashIllegalInput();
+  }
+
+  renderMower(state);
+  renderHUD(state);
+}
+
+// ============ GAME INIT ============
+let state = null;
+
+function initGame(levelIndex = 0) {
+  const levelData = LEVELS[levelIndex] || LEVELS[0];
+  state = createGameState(levelData);
+
+  // Build the DOM grid
+  buildGridDOM(state);
+
+  // Initial mower render
+  renderMower(state);
+  renderHUD(state);
+
+  // Ensure mower container is in the board
+  if (!boardEl.contains(mowerContainer)) {
+    boardEl.appendChild(mowerContainer);
+  }
+
+  // Hide pause overlay
+  pauseOverlay.classList.remove('visible');
+
+  // Start
+  state.isRunning = true;
+  state.isPaused = false;
+  startTickInterval();
+}
+
+function restartGame() {
+  clearTickInterval();
+  initGame(state ? state.levelData.id - 1 : 1);
+}
+
+// ============ EVENT LISTENERS ============
+document.addEventListener('keydown', onKeyDown);
+document.addEventListener('visibilitychange', onVisibilityChange);
+
+// Touch: swipe-anywhere on the board surface
+boardContainer.addEventListener('pointerdown', onPointerDown, { passive: false });
+boardContainer.addEventListener('pointermove', onPointerMove, { passive: false });
+document.addEventListener('pointerup', onPointerUp, { passive: false });
+boardContainer.addEventListener('pointercancel', onPointerUp, { passive: false });
+
+// Prevent context menu on long-press
+boardContainer.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Touch: ghost D-pad
+setupDpad();
+
+window.addEventListener('resize', () => {
+  if (!state) return;
+  const newCellSize = computeCellSize(state.rows, state.cols);
+  if (newCellSize !== currentCellSize) {
+    // Rebuild grid with new size
+    const levelIndex = state.levelData.id - 1;
+    clearTickInterval();
+    const wasRunning = state.isRunning && !state.isPaused;
+    initGame(levelIndex);
+    if (!wasRunning) {
+      clearTickInterval();
+      state.isRunning = false;
+    }
+  }
+});
+
+// ============ LAUNCH ============
+// Start with Level 1 (tutorial-by-play)
+// Use [ ] keys to cycle levels, R to restart, Esc/P to pause
+initGame(0);
+
+// Debug: expose state on window for console inspection
+window.__mowzen = { state, restartGame, initGame, LEVELS };
+
+console.log('🚜 Mow Zen M1 — Moving mower on a grid');
+console.log('  Controls: Arrow keys / WASD | [ ] cycle levels | R restart | Esc/P pause');
+console.log('  Arrow keys / WASD to steer');
+console.log('  Esc / P to pause');
+console.log('  window.__mowzen for debug access');
+</script>
+
+</body>
+</html>
