@@ -931,8 +931,6 @@ function getComboMultiplier(combo) {
 
 // ============ AUDIO SYSTEM ============
 let audioCtx = null;
-let humOsc = null;
-let humGain = null;
 let audioInitialized = false;
 
 function initAudio() {
@@ -1013,34 +1011,10 @@ function fanfare() {
   });
 }
 
-/** Idle engine hum — low square wave */
-function startHum() {
-  if (!audioCtx || humOsc) return;
-  humOsc = audioCtx.createOscillator();
-  humGain = audioCtx.createGain();
-  humOsc.type = 'square';
-  humOsc.frequency.setValueAtTime(55, audioCtx.currentTime);
-  humGain.gain.setValueAtTime(0.04, audioCtx.currentTime); // soft
-  humOsc.connect(humGain);
-  humGain.connect(audioCtx.destination);
-  humOsc.start();
-}
-
-function stopHum() {
-  if (humOsc) {
-    try { humOsc.stop(); } catch(e) {}
-    humOsc.disconnect();
-    humOsc = null;
-    humGain = null;
-  }
-}
-
-/** Set hum volume: moving = 0.04, idle = 0.015 (~−6dB) */
-function setHumVolume(moving) {
-  if (!humGain || !audioCtx) return;
-  const target = moving ? 0.04 : 0.015;
-  humGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.05);
-}
+// Engine sound disabled
+function startHum() { /* no-op */ }
+function stopHum() { /* no-op */ }
+function setHumVolume(moving) { /* no-op */ }
 
 // ============ PARTICLE BURST ============
 function spawnParticles(x, y) {
